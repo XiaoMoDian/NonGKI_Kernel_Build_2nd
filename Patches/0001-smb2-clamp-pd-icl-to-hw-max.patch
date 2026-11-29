@@ -1,0 +1,36 @@
+--- a/drivers/power/supply/qcom/smb-lib.c
++++ b/drivers/power/supply/qcom/smb-lib.c
+@@ -1193,6 +1193,17 @@
+ 	if (icl_ua == INT_MAX)
+ 		goto override_suspend_config;
+ 
++	/*
++	 * PMI8998 SMB2 can only program up to 3 A of input current; anything
++	 * above that has to come from the SMB1355 parallel path.  Clamp here so
++	 * a PD source advertising a bigger PDO (e.g. 5 V / 3.6 A) cannot make
++	 * this call fail after the 100 mA SDP fallback was already programmed,
++	 * which would otherwise let AICL walk the limit down to 25 mA and
++	 * suspend USB input entirely (< 1 W charging).
++	 */
++	if (icl_ua > chg->param.usb_icl.max_u)
++		icl_ua = chg->param.usb_icl.max_u;
++
+ 	/* configure current */
+ 	if (chg->typec_mode == POWER_SUPPLY_TYPEC_SOURCE_DEFAULT
+ 		&& (chg->real_charger_type == POWER_SUPPLY_TYPE_USB)) {
+@@ -3401,9 +3412,14 @@
+ 				    const union power_supply_propval *val)
+ {
+ 	int rc;
++	int icl_ua = val->intval;
++
++	/* Never vote for more input current than the charger can program. */
++	if (icl_ua > chg->param.usb_icl.max_u)
++		icl_ua = chg->param.usb_icl.max_u;
+ 
+ 	if (chg->pd_active)
+-		rc = vote(chg->usb_icl_votable, PD_VOTER, true, val->intval);
++		rc = vote(chg->usb_icl_votable, PD_VOTER, true, icl_ua);
+ 	else
+ 		rc = -EPERM;
+ 
