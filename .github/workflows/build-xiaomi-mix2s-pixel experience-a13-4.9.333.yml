@@ -9,8 +9,8 @@ env:
   DEVICE_NAME : "xiaomi_mix2s"
   DEVICE_CODENAME : "polaris"
 
-  CUSTOM_CMDS : "CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
-  EXTRA_CMDS : "CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip READELF=llvm-readelf HOSTCC=clang HOSTCXX=clang++"
+  CUSTOM_CMDS : "CROSS_COMPILE=aarch64-linux-gnu-"
+  EXTRA_CMDS : ""
 
   KERNEL_SOURCE : "https://github.com/XiaoMoDian/kernel_xiaomi_polaris.git"
   KERNEL_BRANCH : "thirteen"
@@ -18,18 +18,19 @@ env:
   CLANG_SOURCE : "https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r416183b.git"
   CLANG_BRANCH : "lineage-20.0"
 
-  GCC_GNU : true
-  GCC_64_SOURCE : ""
-  GCC_64_BRANCH : ""
-  GCC_32_SOURCE : ""
-  GCC_32_BRANCH : ""
+  GCC_GNU : false
+  GCC_64_SOURCE : "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9.git"
+  GCC_64_BRANCH : "android12L-release"
+  GCC_32_SOURCE : "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9.git"
+  GCC_32_BRANCH : "android12L-release"
+
 
   DEFCONFIG_SOURCE: ""
   DEFCONFIG_NAME : "polaris_defconfig"
   DEFCONFIG_ORIGIN_IMAGE: ""
   DEFCONFIG_FROM_BOOT: false
 
-  KERNELSU_SOURCE : "https://github.com/LyraVoid/FinaSU.git"
+  KERNELSU_SOURCE : "https://raw.githubusercontent.com/LyraVoid/FinaSU/main/kernel/setup.sh"
   KERNELSU_BRANCH : "main"
 
   KERNELSU_AUTO_GET : "false"
@@ -102,7 +103,7 @@ env:
 jobs:
   build-kernel:
     name: Xiaomi Mi MIX 2S (miui14 A13)
-    runs-on: ubuntu-24.04 # u can changed to ubuntu 22.04, and need container set ubuntu-24.04
+    runs-on: ubuntu-22.04 # u can changed to ubuntu 22.04, and need container set ubuntu-24.04
     # container: archlinux/archlinux:latest # if u need use arch linux -> archlinux/archlinux:latest or ubuntu 20.04 -> ubuntu:focal
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
