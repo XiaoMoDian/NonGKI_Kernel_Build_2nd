@@ -10,13 +10,13 @@ env:
   DEVICE_CODENAME : "polaris"
 
   CUSTOM_CMDS : "CLANG_TRIPLE=aarch64-linux-gnu-"
-  EXTRA_CMDS : "LD=ld.lld"
+  EXTRA_CMDS : ""
 
   KERNEL_SOURCE : "https://github.com/XiaoMoDian/kernel_xiaomi_polaris.git"
   KERNEL_BRANCH : "thirteen"
   
-  CLANG_SOURCE : "https://github.com/kdrag0n/proton-clang.git"
-  CLANG_BRANCH : "master"
+  CLANG_SOURCE : "https://github.com/Arman-ATI/prebuilts_clang_host_linux-x86_clang-r487747c.git"
+  CLANG_BRANCH : "main"
 
   GCC_GNU : true
   GCC_64_SOURCE : ""
