@@ -9,7 +9,7 @@ env:
   DEVICE_NAME : "xiaomi_mix2s"
   DEVICE_CODENAME : "polaris"
 
-  CUSTOM_CMDS : "CROSS_COMPILE=aarch64-linux-gnu-"
+  CUSTOM_CMDS : "CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu-"
   EXTRA_CMDS : ""
 
   KERNEL_SOURCE : "https://github.com/XiaoMoDian/kernel_xiaomi_polaris.git"
