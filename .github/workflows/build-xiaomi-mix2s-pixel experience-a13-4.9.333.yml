@@ -30,17 +30,18 @@ env:
   DEFCONFIG_ORIGIN_IMAGE: ""
   DEFCONFIG_FROM_BOOT: false
 
-  KERNELSU_SOURCE : "https://raw.githubusercontent.com/LyraVoid/FinaSU/main/kernel/setup.sh"
-  KERNELSU_BRANCH : "main"
+  KERNELSU_SOURCE : "https://github.com/LyraVoid/FinaSU.git"
+  KERNELSU_BRANCH : "master"
 
   KERNELSU_AUTO_GET : "false"
+  
   KERNELSU_AUTO_FORK : "" # xxksu, rsuntk , next, bakasu and sukisu
 
   SUSFS_ENABLE : true
   SUSFS_FIXED : true
 
-  AK3_SOURCE : "https://github.com/osm0sis/AnyKernel3.git"
-  AK3_BRANCH : "master"
+  AK3_SOURCE : ""
+  AK3_BRANCH : ""
 
   BOOT_SOURCE : ""
 
@@ -60,7 +61,7 @@ env:
   # Other env
   PYTHON_VERSION: "3" # Only 2(Ubuntu 22.04 and Ubuntu 20.04) or 3(Any OS Versions).
 
-  PACK_METHOD: "AnyKernel3" # AnyKernel3 need SOURCE and BRANCH, MKBOOTIMG needn't it.
+  PACK_METHOD: "MKBOOTIMG" # AnyKernel3 need SOURCE and BRANCH, MKBOOTIMG needn't it.
   PACK_KMODULES: "true" # if u want pack kernel modules (.ko) into AnyKernel3.
 
   KERNELSU_METHOD: "shell" # shell, manual and only.
@@ -103,7 +104,7 @@ env:
 jobs:
   build-kernel:
     name: Xiaomi Mi MIX 2S (miui14 A13)
-    runs-on: ubuntu-26.04 # u can changed to ubuntu 22.04, and need container set ubuntu-24.04
+    runs-on: ubuntu-24.04 # u can changed to ubuntu 22.04, and need container set ubuntu-24.04
     # container: archlinux/archlinux:latest # if u need use arch linux -> archlinux/archlinux:latest or ubuntu 20.04 -> ubuntu:focal
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
