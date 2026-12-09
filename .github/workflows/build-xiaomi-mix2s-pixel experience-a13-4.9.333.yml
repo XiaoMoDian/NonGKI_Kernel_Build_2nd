@@ -15,8 +15,8 @@ env:
   KERNEL_SOURCE : "https://github.com/XiaoMoDian/kernel_xiaomi_polaris.git"
   KERNEL_BRANCH : "thirteen"
   
-  CLANG_SOURCE : "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master/clang-r487747c.tar.gz"
-  CLANG_BRANCH : ""
+  CLANG_SOURCE : "https://github.com/Arman-ATI/prebuilts_clang_host_linux-x86_clang-r487747c.git"
+  CLANG_BRANCH : "main"
 
   GCC_GNU : false
   GCC_64_SOURCE : "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9.git"
