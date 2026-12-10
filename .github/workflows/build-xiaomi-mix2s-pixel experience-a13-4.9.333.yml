@@ -146,7 +146,7 @@ jobs:
           HASH="$SIGN_HASH"
 
           if [ -n "$APK_URL" ]; then
-            echo "⬇️ 下载管理器 APK: $APK_URL"
+            echo "下载管理器 APK: $APK_URL"
             curl -fSL --retry 3 --retry-delay 2 -o /tmp/manager.apk "$APK_URL"
 
             rm -rf /tmp/apkcert && mkdir -p /tmp/apkcert
@@ -272,8 +272,8 @@ jobs:
         uses: ./.github/workflows/patch-vpnhide
         
       - name: Generate UAPI Headers for KSU
-  run: |
-    make ARCH=arm64 O=out headers_install
+        run: |
+          make ARCH=arm64 O=out headers_install
 
       - name: 🚀 Build Process
         uses: ./.github/workflows/build-process
