@@ -124,166 +124,166 @@ jobs:
       CCACHE_HARDLINK: "true"
 
     steps:
-      - name: ⏰ Checkout repository
-        uses: actions/checkout@v6
+  - name: ⏰ Checkout repository
+    uses: actions/checkout@v6
 
-      - name: ⌛️ Compilation environment preparation
-        uses: ./.github/workflows/build-env
+  - name: ⌛️ Compilation environment preparation
+    uses: ./.github/workflows/build-env
 
-      - name: ⚙️ Get neccssary tools
-        uses: ./.github/workflows/build-ready
+  - name: ⚙️ Get necessary tools # Fixed typo: neccssary -> necessary
+    uses: ./.github/workflows/build-ready
 
-      - name: 🔑 Inject FinaSU manager signature
-        env:
-          SIGN_SIZE: ${{ env.KSU_EXPECTED_SIZE }}
-          SIGN_HASH: ${{ env.KSU_EXPECTED_HASH }}
-          APK_URL: ${{ env.MANAGER_APK_URL }}
-          PREINIT: ${{ env.KSU_REQUIRE_PREINIT }}
-          OLD_EXTRA: ${{ env.EXTRA_CMDS }}
-        run: |
-          set -euo pipefail
+  - name: 🔑 Inject FinaSU manager signature
+    env:
+      SIGN_SIZE: ${{ env.KSU_EXPECTED_SIZE }}
+      SIGN_HASH: ${{ env.KSU_EXPECTED_HASH }}
+      APK_URL: ${{ env.MANAGER_APK_URL }}
+      PREINIT: ${{ env.KSU_REQUIRE_PREINIT }}
+      OLD_EXTRA: ${{ env.EXTRA_CMDS }}
+    run: |
+      set -euo pipefail
 
-          SIZE="$SIGN_SIZE"
-          HASH="$SIGN_HASH"
+      SIZE="$SIGN_SIZE"
+      HASH="$SIGN_HASH"
 
-          if [ -n "$APK_URL" ]; then
-            echo "⬇️ 下载管理器 APK: $APK_URL"
-            curl -fSL --retry 3 --retry-delay 2 -o /tmp/manager.apk "$APK_URL"
+      if [ -n "$APK_URL" ]; then
+        echo "⬇️ Downloading manager APK: $APK_URL"
+        curl -fSL --retry 3 --retry-delay 2 -o /tmp/manager.apk "$APK_URL"
 
-            rm -rf /tmp/apkcert && mkdir -p /tmp/apkcert
-            if ! unzip -o -j /tmp/manager.apk 'META-INF/*.RSA' -d /tmp/apkcert >/dev/null 2>&1; then
-              echo "::error::APK 内没有 META-INF/*.RSA（可能只有 v2/v3 签名），无法自动取证书。请手动填 KSU_EXPECTED_SIZE / KSU_EXPECTED_HASH。"
-              exit 1
-            fi
+        rm -rf /tmp/apkcert && mkdir -p /tmp/apkcert
+        if ! unzip -o -j /tmp/manager.apk 'META-INF/*.RSA' -d /tmp/apkcert >/dev/null 2>&1; then
+          echo "::error::No META-INF/*.RSA found in APK (might only have v2/v3 signature). Cannot auto-extract certificate. Please fill in KSU_EXPECTED_SIZE / KSU_EXPECTED_HASH manually."
+          exit 1
+        fi
 
-            RSA_FILE="$(ls /tmp/apkcert/*.RSA | head -n 1)"
-            openssl pkcs7 -inform DER -in "$RSA_FILE" -print_certs -out /tmp/apkcert/cert.pem
-            openssl x509 -in /tmp/apkcert/cert.pem -outform DER -out /tmp/apkcert/cert.der
+        RSA_FILE="$(ls /tmp/apkcert/*.RSA | head -n 1)"
+        openssl pkcs7 -inform DER -in "$RSA_FILE" -print_certs -out /tmp/apkcert/cert.pem
+        openssl x509 -in /tmp/apkcert/cert.pem -outform DER -out /tmp/apkcert/cert.der
 
-            SIZE="0x$(printf '%04x' "$(wc -c < /tmp/apkcert/cert.der)")"
-            HASH="$(sha256sum /tmp/apkcert/cert.der | awk '{print $1}')"
-          fi
+        SIZE="0x$(printf '%04x' "$(wc -c < /tmp/apkcert/cert.der)")"
+        HASH="$(sha256sum /tmp/apkcert/cert.der | awk '{print $1}')"
+      fi
 
-          if [ -z "$SIZE" ] || [ -z "$HASH" ]; then
-            echo "::error::KSU_EXPECTED_SIZE / KSU_EXPECTED_HASH 为空，无法注入签名。"
+      if [ -z "$SIZE" ] || [ -z "$HASH" ]; then
+        echo "::error::KSU_EXPECTED_SIZE / KSU_EXPECTED_HASH is empty. Cannot inject signature."
+        exit 1
+      fi
+
+      NEW_EXTRA="$OLD_EXTRA KSU_EXPECTED_SIZE=$SIZE KSU_EXPECTED_HASH=$HASH"
+      if [ "$PREINIT" = "true" ]; then
+        NEW_EXTRA="$NEW_EXTRA KSU_REQUIRE_PREINIT=1"
+      fi
+
+      echo "Signature Size: $SIZE"
+      echo "Signature Hash: $HASH"
+      echo "EXTRA_CMDS=$NEW_EXTRA" >> "$GITHUB_ENV"
+
+  - name: 🪝 Patch Kernel of SUSFS
+    uses: ./.github/workflows/patch-susfs
+
+  - name: 🔗 Patch for no-kprobe
+    uses: ./.github/workflows/patch-no-kprobe
+
+  - name: 🪛 Extra Kernel Options
+    run: |
+      # Only used by ${{ env.DEVICE_NAME }}.
+      cd $GITHUB_WORKSPACE/device_kernel
+
+  - name: 🩹 Apply Custom Patches (Direct URL)
+    if: env.CUSTOM_PATCH_ENABLE == 'true'
+    run: |
+      set -euo pipefail
+      cd "$GITHUB_WORKSPACE/device_kernel"
+
+      # ✅ Read GitHub env into shell variables (fix for original error!)
+      CUSTOM_PATCH_URLS="${{ env.CUSTOM_PATCH_URLS }}"
+      CUSTOM_PATCH_USE_GIT_AM="${{ env.CUSTOM_PATCH_USE_GIT_AM }}"
+      CUSTOM_PATCH_STRIP="${{ env.CUSTOM_PATCH_STRIP }}"
+
+      IFS=',' read -ra URLS <<< "$CUSTOM_PATCH_URLS"
+      IDX=0
+      for URL in "${URLS[@]}"; do
+        IDX=$((IDX + 1))
+        URL="$(echo "$URL" | xargs)"        # Trim leading and trailing whitespace
+        [ -z "$URL" ] && continue
+
+        # Use the last segment of the URL as the filename, strip query parameters
+        NAME="$(basename "${URL%%\?*}")"
+        [ -z "$NAME" ] && NAME="patch_${IDX}.patch"
+        PATCH_PATH="/tmp/${IDX}_${NAME}"
+
+        echo "⬇️ [${IDX}] Downloading: $URL"
+        curl -fSL --retry 3 --retry-delay 2 -o "$PATCH_PATH" "$URL"
+
+        if [ ! -s "$PATCH_PATH" ]; then
+          echo "❌ [${IDX}] Download failed or empty: $URL"
+          exit 1
+        fi
+        # Remove possible CRLF
+        sed -i 's/\r$//' "$PATCH_PATH"
+        echo "   📄 $(wc -c < "$PATCH_PATH") bytes, first 5 lines:"
+        head -n 5 "$PATCH_PATH" | sed 's/^/   | /'
+
+        echo "=== [${IDX}] Pre-check ==="
+        if [ "$CUSTOM_PATCH_USE_GIT_AM" = "true" ]; then
+          # git am cannot dry-run, perform a basic format check
+          grep -q '^From ' "$PATCH_PATH" || {
+            echo "❌ [${IDX}] Not in git format-patch format"
             exit 1
-          fi
+          }
+        elif git apply --check "$PATCH_PATH" 2>/dev/null; then
+          echo "   ✅ git apply --check passed"
+        elif patch -p"$CUSTOM_PATCH_STRIP" --dry-run -f < "$PATCH_PATH" >/dev/null 2>&1; then
+          echo "   ✅ patch --dry-run passed"
+        else
+          echo "❌ [${IDX}] Pre-check failed (-p$CUSTOM_PATCH_STRIP)"
+          echo "--- Preview ---"; head -n 30 "$PATCH_PATH"
+          exit 1
+        fi
 
-          NEW_EXTRA="$OLD_EXTRA KSU_EXPECTED_SIZE=$SIZE KSU_EXPECTED_HASH=$HASH"
-          if [ "$PREINIT" = "true" ]; then
-            NEW_EXTRA="$NEW_EXTRA KSU_REQUIRE_PREINIT=1"
-          fi
+        echo "=== [${IDX}] Applying ==="
+        if [ "$CUSTOM_PATCH_USE_GIT_AM" = "true" ]; then
+          git am --3way "$PATCH_PATH" || { git am --abort || true; exit 1; }
+        elif git apply --check "$PATCH_PATH" 2>/dev/null; then
+          git apply --verbose "$PATCH_PATH"
+        else
+          patch -p"$CUSTOM_PATCH_STRIP" -f < "$PATCH_PATH"
+        fi
+        echo "✅ [${IDX}] Applied successfully: $NAME"
+      done
 
-          echo "签名大小: $SIZE"
-          echo "签名哈希: $HASH"
-          echo "EXTRA_CMDS=$NEW_EXTRA" >> "$GITHUB_ENV"
+      echo "=== All patches applied, changed files: ==="
+      git status --short | head -n 50
 
-      - name: 🪝 Patch Kernel of SUSFS
-        uses: ./.github/workflows/patch-susfs
+      # Nothing
 
-      - name: 🔗 Patch for no-kprobe
-        uses: ./.github/workflows/patch-no-kprobe
+  - name: 🧰 Patch Kernel of Re:Kernel
+    uses: ./.github/workflows/patch-rekernel
 
-      - name: 🪛 Extra Kernel Options
-        run: |
-          # Only ${{ env.DEVICE_NAME }} use it.
-          cd $GITHUB_WORKSPACE/device_kernel
-      - name: 🩹 Apply Custom Patches (Direct URL)
-        if: env.CUSTOM_PATCH_ENABLE == 'true'
-        run: |
-          set -euo pipefail
-          cd "$GITHUB_WORKSPACE/device_kernel"
+  - name: 💿 Patch Kernel of Droidspaces
+    uses: ./.github/workflows/patch-droidspaces
 
-          # ✅ 读取 GitHub env 到 shell 变量（原代码错误点！）
-          CUSTOM_PATCH_URLS="${{ env.CUSTOM_PATCH_URLS }}"
-          CUSTOM_PATCH_USE_GIT_AM="${{ env.CUSTOM_PATCH_USE_GIT_AM }}"
-          CUSTOM_PATCH_STRIP="${{ env.CUSTOM_PATCH_STRIP }}"
+  - name: 🔒 Patch Kernel of Baseband Guard
+    uses: ./.github/workflows/patch-baseband-guard
 
-          IFS=',' read -ra URLS <<< "$CUSTOM_PATCH_URLS"
-          IDX=0
-          for URL in "${URLS[@]}"; do
-            IDX=$((IDX + 1))
-            URL="$(echo "$URL" | xargs)"        # 去掉首尾空格
-            [ -z "$URL" ] && continue
+  - name: 🛡️ Patch Kernel of NoMount
+    uses: ./.github/workflows/patch-nomount
 
-            # 用 URL 最后一段作为文件名，去掉 query 参数
-            NAME="$(basename "${URL%%\?*}")"
-            [ -z "$NAME" ] && NAME="patch_${IDX}.patch"
-            PATCH_PATH="/tmp/${IDX}_${NAME}"
+  - name: ⛔ Patch Kernel of fgetpriority
+    uses: ./.github/workflows/patch-fgetpriority
 
-            echo "⬇️ [${IDX}] 下载: $URL"
-            curl -fSL --retry 3 --retry-delay 2 -o "$PATCH_PATH" "$URL"
+  - name: 🛜 Patch Kernel of VPNHide
+    uses: ./.github/workflows/patch-vpnhide
+    
+  - name: Generate UAPI Headers for KSU
+    run: |
+      make ARCH=arm64 O=out headers_install
 
-            if [ ! -s "$PATCH_PATH" ]; then
-              echo "❌ [${IDX}] 下载失败或为空: $URL"
-              exit 1
-            fi
-            # 去掉可能的 CRLF
-            sed -i 's/\r$//' "$PATCH_PATH"
-            echo "   📄 $(wc -c < "$PATCH_PATH") 字节, 前 5 行:"
-            head -n 5 "$PATCH_PATH" | sed 's/^/   | /'
+  - name: 🚀 Build Process
+    uses: ./.github/workflows/build-process
 
-            echo "=== [${IDX}] 预检查 ==="
-            if [ "$CUSTOM_PATCH_USE_GIT_AM" = "true" ]; then
-              # git am 无法 dry-run，做格式粗检
-              grep -q '^From ' "$PATCH_PATH" || {
-                echo "❌ [${IDX}] 不是 git format-patch 格式"
-                exit 1
-              }
-            elif git apply --check "$PATCH_PATH" 2>/dev/null; then
-              echo "   ✅ git apply --check 通过"
-            elif patch -p"$CUSTOM_PATCH_STRIP" --dry-run -f < "$PATCH_PATH" >/dev/null 2>&1; then
-              echo "   ✅ patch --dry-run 通过"
-            else
-              echo "❌ [${IDX}] 预检查失败（-p$CUSTOM_PATCH_STRIP）"
-              echo "--- 预览 ---"; head -n 30 "$PATCH_PATH"
-              exit 1
-            fi
+  - name: 🔩 Pack Process
+    uses: ./.github/workflows/pack-process
 
-            echo "=== [${IDX}] 应用 ==="
-            if [ "$CUSTOM_PATCH_USE_GIT_AM" = "true" ]; then
-              git am --3way "$PATCH_PATH" || { git am --abort || true; exit 1; }
-            elif git apply --check "$PATCH_PATH" 2>/dev/null; then
-              git apply --verbose "$PATCH_PATH"
-            else
-              patch -p"$CUSTOM_PATCH_STRIP" -f < "$PATCH_PATH"
-            fi
-            echo "✅ [${IDX}] 应用成功: $NAME"
-          done
-
-          echo "=== 全部补丁应用完成，变更文件: ==="
-          git status --short | head -n 50
-
-
-          # Nothing
-
-      - name: 🧰 Patch Kernel of Re:Kernel
-        uses: ./.github/workflows/patch-rekernel
-
-      - name: 💿 Patch Kernel of Droidspaces
-        uses: ./.github/workflows/patch-droidspaces
-
-      - name: 🔒 Patch Kernel of Baseband Guard
-        uses: ./.github/workflows/patch-baseband-guard
-
-      - name: 🛡️ Patch Kernel of NoMount
-        uses: ./.github/workflows/patch-nomount
-
-      - name: ⛔ Patch Kernel of fgetpriority
-        uses: ./.github/workflows/patch-fgetpriority
-
-      - name: 🛜 Patch Kernel of VPNHide
-        uses: ./.github/workflows/patch-vpnhide
-        
-      - name: Generate UAPI Headers for KSU
-  run: |
-    make ARCH=arm64 O=out headers_install
-
-      - name: 🚀 Build Process
-        uses: ./.github/workflows/build-process
-
-      - name: 🔩 Pack Process
-        uses: ./.github/workflows/pack-process
-
-      - name: ✏️ Upload Artifacts
-        uses: ./.github/workflows/upload-files
+  - name: ✏️ Upload Artifacts
+    uses: ./.github/workflows/upload-files
