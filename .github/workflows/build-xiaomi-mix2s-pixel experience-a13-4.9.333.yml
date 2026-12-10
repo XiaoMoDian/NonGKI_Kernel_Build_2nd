@@ -10,7 +10,7 @@ env:
   DEVICE_CODENAME : "polaris"
 
   CUSTOM_CMDS : "CLANG_TRIPLE=aarch64-linux-gnu-"
-  EXTRA_CMDS : "LLVM=1 LD=ld.lld KSU_REQUIRE_PREINIT=1"
+  EXTRA_CMDS : "LLVM=1 LD=ld.lld"
 
   KERNEL_SOURCE : "https://github.com/XiaoMoDian/kernel_xiaomi_polaris.git"
   KERNEL_BRANCH : "thirteen"
@@ -30,8 +30,8 @@ env:
   DEFCONFIG_ORIGIN_IMAGE: ""
   DEFCONFIG_FROM_BOOT: false
 
-  KERNELSU_SOURCE : "https://raw.githubusercontent.com/LyraVoid/FinaSU/main/kernel/setup.sh"
-  KERNELSU_BRANCH : ""
+  KERNELSU_SOURCE : "https://github.com/LyraVoid/FinaSU.git
+  KERNELSU_BRANCH : "main"
 
   KERNELSU_AUTO_GET : "false"
   
@@ -44,7 +44,7 @@ env:
   MANAGER_APK_URL : ""
  #Enter the direct link to the KernelSU Manager to automatically calculate the signature.
 
-  KSU_REQUIRE_PREINIT : "false"
+  KSU_REQUIRE_PREINIT : "true"
  # Whether to add KSU_REQUIRE_PREINIT=1. Before enabling it, you must confirm that CONFIG_HEADERS_INSTALL=y is present in the defconfig; otherwise, missing UAPI headers will directly cause the build to fail.
 
   SUSFS_ENABLE : false
@@ -75,7 +75,7 @@ env:
   PACK_METHOD: "AnyKernel3" # AnyKernel3 need SOURCE and BRANCH, MKBOOTIMG needn't it.
   PACK_KMODULES: "true" # if u want pack kernel modules (.ko) into AnyKernel3.
 
-  KERNELSU_METHOD: "shell" # shell, manual and only.
+  KERNELSU_METHOD: "manual" # shell, manual and only.
   KERNELSU_SUS_PATCH: "false" # if u need manual susfs patch to kernelsu.
 
   PATCHES_SOURCE: "JackA1ltman/NonGKI_Kernel_Patches" # [your_name]/[your_patch] -> gooder123/NonGKI_Patcher
@@ -132,9 +132,6 @@ jobs:
       - name: ⚙️ Get neccssary tools
         uses: ./.github/workflows/build-ready
 
-      # ===== 新增：把管理器签名拼进 EXTRA_CMDS =====
-      # 之后 build-process 里的每条 make 都会带上 KSU_EXPECTED_SIZE / KSU_EXPECTED_HASH，
-      # FinaSU 的 kernel/Kbuild 会用 -DEXPECTED_SIZE / -DEXPECTED_HASH 编进驱动。
       - name: 🔑 Inject FinaSU manager signature
         env:
           SIGN_SIZE: ${{ env.KSU_EXPECTED_SIZE }}
@@ -148,7 +145,6 @@ jobs:
           SIZE="$SIGN_SIZE"
           HASH="$SIGN_HASH"
 
-          # 给了 APK 直链就从 APK 里现算，优先级高于手填值
           if [ -n "$APK_URL" ]; then
             echo "⬇️ 下载管理器 APK: $APK_URL"
             curl -fSL --retry 3 --retry-delay 2 -o /tmp/manager.apk "$APK_URL"
