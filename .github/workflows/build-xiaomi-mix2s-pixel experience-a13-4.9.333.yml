@@ -277,7 +277,7 @@ jobs:
         
       - name: Generate UAPI Headers for KSU
         run: |
-        make ARCH=arm64 O=out headers_install
+          make ARCH=arm64 O=out headers_install
 
       - name: 🚀 Build Process
         uses: ./.github/workflows/build-process
