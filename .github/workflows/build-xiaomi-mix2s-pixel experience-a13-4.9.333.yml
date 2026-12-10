@@ -117,6 +117,7 @@ jobs:
     name: Xiaomi Mi MIX 2S (miui14 A13)
     runs-on: ubuntu-24.04 # u can changed to ubuntu 22.04, and need container set ubuntu-24.04
     # container: archlinux/archlinux:latest # if u need use arch linux -> archlinux/archlinux:latest or ubuntu 20.04 -> ubuntu:focal
+    make ARCH=arm64 O=out headers_install
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
@@ -273,6 +274,10 @@ jobs:
 
       - name: 🛜 Patch Kernel of VPNHide
         uses: ./.github/workflows/patch-vpnhide
+        
+      - name: Generate UAPI Headers for KSU
+        run: |
+        make ARCH=arm64 O=out headers_install
 
       - name: 🚀 Build Process
         uses: ./.github/workflows/build-process
