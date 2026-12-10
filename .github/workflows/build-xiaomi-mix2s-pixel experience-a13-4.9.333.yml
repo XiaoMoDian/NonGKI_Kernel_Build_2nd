@@ -31,7 +31,7 @@ env:
   DEFCONFIG_FROM_BOOT: false
 
   KERNELSU_SOURCE : "https://github.com/XiaoMoDian/FinaSU.git"
-  KERNELSU_BRANCH : "main"
+  KERNELSU_BRANCH : "master"
 
   KERNELSU_AUTO_GET : "false"
   
