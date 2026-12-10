@@ -10,7 +10,7 @@ env:
   DEVICE_CODENAME : "polaris"
 
   CUSTOM_CMDS : "CLANG_TRIPLE=aarch64-linux-gnu-"
-  EXTRA_CMDS : "LLVM=1 LD=ld.lld"
+  EXTRA_CMDS : "LLVM=1 LD=ld.lld KSU_REQUIRE_PREINIT=1"
 
   KERNEL_SOURCE : "https://github.com/XiaoMoDian/kernel_xiaomi_polaris.git"
   KERNEL_BRANCH : "thirteen"
@@ -270,10 +270,6 @@ jobs:
 
       - name: 🛜 Patch Kernel of VPNHide
         uses: ./.github/workflows/patch-vpnhide
-        
-      - name: Generate UAPI Headers for KSU
-        run: |
-          make ARCH=arm64 O=out headers_install
 
       - name: 🚀 Build Process
         uses: ./.github/workflows/build-process
