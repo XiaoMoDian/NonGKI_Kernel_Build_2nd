@@ -15,8 +15,8 @@ env:
   KERNEL_SOURCE : "https://github.com/XiaoMoDian/kernel_xiaomi_polaris.git"
   KERNEL_BRANCH : "thirteen"
   
-  CLANG_SOURCE : "https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r416183b.git"
-  CLANG_BRANCH : "lineage-20.0"
+  CLANG_SOURCE : "https://github.com/Arman-ATI/prebuilts_clang_host_linux-x86_clang-r487747c.git"
+  CLANG_BRANCH : "main"
 
   GCC_GNU : true
   GCC_64_SOURCE : ""
