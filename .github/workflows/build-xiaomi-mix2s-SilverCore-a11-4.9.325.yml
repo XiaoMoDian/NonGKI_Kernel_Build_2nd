@@ -128,73 +128,13 @@ jobs:
         run: |
           # Only ${{ env.DEVICE_NAME }} use it.
           cd $GITHUB_WORKSPACE/device_kernel
-      - name: 🩹 Apply Custom Patches (Direct URL)
+      - name: charge Patches 
         if: env.CUSTOM_PATCH_ENABLE == 'true'
+        working-directory: device_kernel
         run: |
-          set -euo pipefail
-          cd "$GITHUB_WORKSPACE/device_kernel"
-
-          # ✅ 读取 GitHub env 到 shell 变量（原代码错误点！）
-          CUSTOM_PATCH_URLS="${{ env.CUSTOM_PATCH_URLS }}"
-          CUSTOM_PATCH_USE_GIT_AM="${{ env.CUSTOM_PATCH_USE_GIT_AM }}"
-          CUSTOM_PATCH_STRIP="${{ env.CUSTOM_PATCH_STRIP }}"
-
-          IFS=',' read -ra URLS <<< "$CUSTOM_PATCH_URLS"
-          IDX=0
-          for URL in "${URLS[@]}"; do
-            IDX=$((IDX + 1))
-            URL="$(echo "$URL" | xargs)"        # 去掉首尾空格
-            [ -z "$URL" ] && continue
-
-            # 用 URL 最后一段作为文件名，去掉 query 参数
-            NAME="$(basename "${URL%%\?*}")"
-            [ -z "$NAME" ] && NAME="patch_${IDX}.patch"
-            PATCH_PATH="/tmp/${IDX}_${NAME}"
-
-            echo "⬇️ [${IDX}] 下载: $URL"
-            curl -fSL --retry 3 --retry-delay 2 -o "$PATCH_PATH" "$URL"
-
-            if [ ! -s "$PATCH_PATH" ]; then
-              echo "❌ [${IDX}] 下载失败或为空: $URL"
-              exit 1
-            fi
-            # 去掉可能的 CRLF
-            sed -i 's/\r$//' "$PATCH_PATH"
-            echo "   📄 $(wc -c < "$PATCH_PATH") 字节, 前 5 行:"
-            head -n 5 "$PATCH_PATH" | sed 's/^/   | /'
-
-            echo "=== [${IDX}] 预检查 ==="
-            if [ "$CUSTOM_PATCH_USE_GIT_AM" = "true" ]; then
-              # git am 无法 dry-run，做格式粗检
-              grep -q '^From ' "$PATCH_PATH" || {
-                echo "❌ [${IDX}] 不是 git format-patch 格式"
-                exit 1
-              }
-            elif git apply --check "$PATCH_PATH" 2>/dev/null; then
-              echo "   ✅ git apply --check 通过"
-            elif patch -p"$CUSTOM_PATCH_STRIP" --dry-run -f < "$PATCH_PATH" >/dev/null 2>&1; then
-              echo "   ✅ patch --dry-run 通过"
-            else
-              echo "❌ [${IDX}] 预检查失败（-p$CUSTOM_PATCH_STRIP）"
-              echo "--- 预览 ---"; head -n 30 "$PATCH_PATH"
-              exit 1
-            fi
-
-            echo "=== [${IDX}] 应用 ==="
-            if [ "$CUSTOM_PATCH_USE_GIT_AM" = "true" ]; then
-              git am --3way "$PATCH_PATH" || { git am --abort || true; exit 1; }
-            elif git apply --check "$PATCH_PATH" 2>/dev/null; then
-              git apply --verbose "$PATCH_PATH"
-            else
-              patch -p"$CUSTOM_PATCH_STRIP" -f < "$PATCH_PATH"
-            fi
-            echo "✅ [${IDX}] 应用成功: $NAME"
-          done
-
-          echo "=== 全部补丁应用完成，变更文件: ==="
-          git status --short | head -n 50
-
-
+         IFS=',' read -ra U <<< "$CUSTOM_PATCH_URLS"; for u in "${U[@]}"; do u="${u//[[:space:]]/}"; [ -z "$u" ] && continue
+         curl -fsSL --retry 3 "$u" | sed 's/\r$//' > /tmp/p; [ "$CUSTOM_PATCH_USE_GIT_AM" = true ] && { git am --3way /tmp/p || exit 1; } || git apply /tmp/p 2>/dev/null || patch -p"$CUSTOM_PATCH_STRIP" -f < /tmp/p
+         done
           # Nothing
 
       - name: 🧰 Patch Kernel of Re:Kernel
