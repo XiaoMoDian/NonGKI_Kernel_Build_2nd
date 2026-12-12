@@ -35,8 +35,8 @@ env:
   KERNELSU_AUTO_GET: "true"
   KERNELSU_AUTO_FORK: "bakasu" # xxksu, rsuntk, next, bakasu and sukisu
 
-  SUSFS_ENABLE: true
-  SUSFS_FIXED: true
+  SUSFS_ENABLE: false
+  SUSFS_FIXED: false
 
   AK3_SOURCE: "https://github.com/osm0sis/AnyKernel3.git"
   AK3_BRANCH: "master"
@@ -88,7 +88,7 @@ env:
   GENERATE_DTB: "false" # if u kernel need DTB, but cannot auto generate it. (Only AnyKernel3).
   GENERATE_CHIP: "qcom" # only supported for qcom and mediatek.
 
-  BUILD_DEBUGGER: "false" # Output build errors.
+  BUILD_DEBUGGER: "true" # Output build errors.
   SKIP_PATCH: "false" # Ignore errors found in Patch Debugger.
 
   BUILD_OTHER_CONFIG: "false" # Merge config files.
@@ -98,7 +98,7 @@ env:
 
 jobs:
   build-kernel:
-    name: Xiaomi Mi MIX 2S (PE for miui14 A13)
+    name: Xiaomi Mi MIX 2S (PEPe for miui14 A13)
     runs-on: ubuntu-24.04 # u can changed to ubuntu 22.04, and need container set ubuntu-24.04
     # container: archlinux/archlinux:latest # if u need use arch linux -> archlinux/archlinux:latest or ubuntu 20.04 -> ubuntu:focal
     env:
