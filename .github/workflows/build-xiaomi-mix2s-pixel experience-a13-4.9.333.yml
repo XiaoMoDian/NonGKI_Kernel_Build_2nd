@@ -108,7 +108,7 @@ jobs:
 
     steps:
       - name: 🔎 Preflight（dry run） # continue-on-error，只打印冲突，不阻断
-        uses: a2112670147/susfs-nomount-patches@main
+        uses: XiaoMoDian/susfs-nomount-patches@main
         with:
           series: "auto"
           root: "${{ github.workspace }}/device_kernel"
