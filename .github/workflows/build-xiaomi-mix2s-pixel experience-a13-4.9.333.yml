@@ -108,14 +108,14 @@ jobs:
 
     steps:
       - name: 🔎 Preflight（dry run） # continue-on-error，只打印冲突，不阻断
-        uses: XiaoMoDian/susfs-nomount-patches@main
+        uses: XiaoMoDian/Susfs_and_Nomount-patch@main
         with:
           series: "auto"
           root: "${{ github.workspace }}/device_kernel"
           check: "true"
 
       - name: 🧩 SUSFS + NoMount + defconfig
-        uses: XiaoMoDian/susfs-nomount-patches@main
+        uses: XiaoMoDian/Susfs_and_Nomount-patch@main
         with:
           series: "auto"
           root: "${{ github.workspace }}/device_kernel"
