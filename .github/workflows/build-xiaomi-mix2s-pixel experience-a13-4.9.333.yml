@@ -25,7 +25,7 @@ env:
   GCC_32_BRANCH: ""
 
   DEFCONFIG_SOURCE: ""
-  DEFCONFIG_NAME: "polaris_defconfig"
+  DEFCONFIG_NAME: "polaris_nodtb_defconfig"
   DEFCONFIG_ORIGIN_IMAGE: ""
   DEFCONFIG_FROM_BOOT: false
 
@@ -98,8 +98,8 @@ env:
 
 jobs:
   build-kernel:
-    name: Xiaomi Mi MIX 2S (miui13 A11)
-    runs-on: ubuntu-22.04 # u can changed to ubuntu 22.04, and need container set ubuntu-24.04
+    name: Xiaomi Mi MIX 2S (PEPe for miui14 A13)
+    runs-on: ubuntu-24.04 # u can changed to ubuntu 22.04, and need container set ubuntu-24.04
     # container: archlinux/archlinux:latest # if u need use arch linux -> archlinux/archlinux:latest or ubuntu 20.04 -> ubuntu:focal
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
