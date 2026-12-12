@@ -115,7 +115,7 @@ jobs:
           check: "true"
 
       - name: 🧩 SUSFS + NoMount + defconfig
-        uses: a2112670147/susfs-nomount-patches@main
+        uses: XiaoMoDian/susfs-nomount-patches@main
         with:
           series: "auto"
           root: "${{ github.workspace }}/device_kernel"
