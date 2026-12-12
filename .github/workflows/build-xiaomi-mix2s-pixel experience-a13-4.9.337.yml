@@ -27,7 +27,7 @@ env:
   DEFCONFIG_SOURCE: ""
   DEFCONFIG_NAME: "polaris_nodtb_defconfig"
   DEFCONFIG_ORIGIN_IMAGE: ""
-  DEFCONFIG_FROM_BOOT: "false""
+  DEFCONFIG_FROM_BOOT: "false"
 
   KERNELSU_SOURCE: ""
   KERNELSU_BRANCH: ""
