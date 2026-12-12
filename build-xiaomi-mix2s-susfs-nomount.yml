@@ -1,0 +1,480 @@
+name: Build Xiaomi Mi MIX 2S (miui14 A13) - FinaSU
+
+# ============================================================================
+# 这一版针对「刷了内核但 FinaSU 没有权限」做的修正，改动点只有 4 处：
+#
+#  1) KERNELSU_METHOD: shell -> manual，KERNELSU_SOURCE 换成 .git
+#     上一版用 shell 模式去拉 FinaSU/main/kernel/setup.sh —— 那是 backslashxx
+#     系 KernelSU 的做法。结果是整个 KSU 集成一行都没进内核树：上一版编出来的
+#     4.9.337 里连 CONFIG_KSU 都不存在（内嵌 .config / kallsyms / Image 字符串
+#     三处都验证过）。改成 manual + .git，交给构建仓库自己接线，不依赖对方是否
+#     提供 setup.sh。
+#
+#  2) 管理器签名改成手机里那个 APK 的真实值
+#     0x033b / c371061b... 是上游 KernelSU 的默认证书；你手机里的 me.yuki.fina
+#     v1.8.2 是 CN=FolkSU、DER 716 字节、sha256=2d89b50a...，两者不匹配。
+#     现在写的是 0x02cc / 2d89b50a...（可用 MANAGER_APK_URL 自动覆盖）。
+#
+#  3) 自动取签名改用 .github/scripts/apk_signature.py
+#     FinaSU 的 APK 是 v2/v3 签名，没有 META-INF/*.RSA，原来那段 openssl 逻辑
+#     会直接 exit 1。
+#
+#  4) 新增构建后校验
+#     编完立刻检查 Image 里有没有 CONFIG_KSU=y、有没有注入的签名哈希，
+#     没有就让 workflow 失败，避免再刷一个「看着成功其实没 root」的包。
+#
+# 另外提醒：FinaSU 官方要求 4.14+（GKI 5.10+ 推荐），Mix 2S 是 4.9.337，
+# 官方并不保证能编过/能跑。这一版的价值是「尽量往可用靠 + 失败要看得见」。
+# ============================================================================
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+env:
+  # Device env
+  DEVICE_NAME : "xiaomi_mix2s"
+  DEVICE_CODENAME : "polaris"
+
+  CUSTOM_CMDS : "CLANG_TRIPLE=aarch64-linux-gnu-"
+  EXTRA_CMDS : "LLVM=1 LD=ld.lld"
+
+  KERNEL_SOURCE : "https://github.com/XiaoMoDian/kernel_xiaomi_polaris.git"
+  KERNEL_BRANCH : "thirteen"
+
+  CLANG_SOURCE : "https://github.com/Arman-ATI/prebuilts_clang_host_linux-x86_clang-r487747c.git"
+  CLANG_BRANCH : "main"
+
+  GCC_GNU : true
+  GCC_64_SOURCE : ""
+  GCC_64_BRANCH : ""
+  GCC_32_SOURCE : ""
+  GCC_32_BRANCH : ""
+
+  DEFCONFIG_SOURCE: ""
+  DEFCONFIG_NAME : "polaris_defconfig"
+  DEFCONFIG_ORIGIN_IMAGE: ""
+  DEFCONFIG_FROM_BOOT: false
+
+  # ===== FinaSU 源码 =====
+  # 用 .git（manual 模式），不要用 .sh：FinaSU 仓库里没有 kernel/setup.sh。
+  KERNELSU_SOURCE : "https://github.com/LyraVoid/FinaSU.git"
+  KERNELSU_BRANCH : "main"
+
+  KERNELSU_AUTO_GET : "false"
+  KERNELSU_AUTO_FORK : ""          # xxksu / rsuntk / sukisu / resukisu / next（本文件不用）
+
+  KERNELSU_METHOD : "manual"       # shell 会去找 setup.sh，manual 直接吃 .git
+
+  # 兜底开关：如果构建仓库的 manual 模式不认 LyraVoid/FinaSU，
+  # 把这里改成 "true"，交给下面「🧩 FinaSU 手动接入」步骤自己接线。
+  FINASU_SELF_INTEGRATE : "false"
+  FINASU_REF : "main"
+
+  # ===== FinaSU 内核签名（必须和管理器 APK 完全一致）=====
+  # 当前值 = 手机里 me.yuki.fina v1.8.2（CN=FolkSU）实测：
+  #   DER 716 字节 = 0x02cc，sha256 = 2d89b50a...
+  # 换 APK 后必须重算，两种方式：
+  #   a) 填 MANAGER_APK_URL，构建时自动解析（推荐）
+  #   b) 本地：python3 .github/scripts/apk_signature.py 管理器.apk
+  KSU_EXPECTED_SIZE : "0x02cc"
+  KSU_EXPECTED_HASH : "2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458"
+
+  # 可选：管理器 APK 直链（自动覆盖上面两个手填值）。
+  # 注意：必须和你要装到手机上的是同一个文件，否则照样没权限。
+  MANAGER_APK_URL : ""
+
+  # 加 KSU_REQUIRE_PREINIT=1 前必须确认 defconfig 里有 CONFIG_HEADERS_INSTALL=y。
+  KSU_REQUIRE_PREINIT : "false"
+
+  # SUSFS / NoMount 全部由 susfs-nomount-patches 提供（方案 B）：
+  #   下面的「🧩 SUSFS + NoMount」步骤会用 apply.sh 打补丁、补两行 fs hook、写 defconfig，
+  #   因此框架自带的 SUSFS / NoMount 步骤都关闭。
+  SUSFS_ENABLE : false
+  SUSFS_FIXED : false
+
+  AK3_SOURCE : "https://github.com/osm0sis/AnyKernel3.git"
+  AK3_BRANCH : "master"
+
+  BOOT_SOURCE : ""
+
+  NEED_DTBO : false
+  NEED_SAFE_DTBO : false
+
+  ROM_TEXT : "miui14_a13"
+
+  CUSTOM_PATCH_ENABLE: "true"
+
+  # 保留原来的第三方补丁；SUSFS 改由下面的 action 统一处理
+  CUSTOM_PATCH_URLS: "https://raw.githubusercontent.com/XiaoMoDian/NonGKI_Kernel_Build_2nd/mainline/Patches/0001-smb2-clamp-pd-icl-to-hw-max.patch"
+  CUSTOM_PATCH_STRIP: "1"
+  CUSTOM_PATCH_USE_GIT_AM: "false"
+
+  # Other env
+  PYTHON_VERSION: "3"
+
+  PACK_METHOD: "AnyKernel3"
+  PACK_KMODULES: "true"
+
+  KERNELSU_SUS_PATCH: "false"
+
+  PATCHES_SOURCE: "JackA1ltman/NonGKI_Kernel_Patches"
+  PATCHES_BRANCH: "mi_kernel"
+
+  SUSFS_FOLDER_FIXED: "mix2s_evox_a15"
+  SUSFS_PATCH_FIXED: "susfs_fixed"
+
+  REKERNEL_ENABLE: "false"
+  DROIDSPACES_ENABLE: "true"
+  NOMOUNT_ENABLE: "false"        # 交给 susfs-nomount-patches 的 apply.sh
+  FGETPRIORITY_ENABLE: "false"
+  VPNHIDE_ENABLE: "false"
+
+  HOOK_METHOD: "syscall"           # 4.9 没有 kprobe hook，走 syscall 手动 hook
+
+  KPM_ENABLE: "false"
+  KPM_INLINE: "false"
+  KPM_KPATCH_NEXT: "false"
+  KPM_PATCH_SOURCE: "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU_patch/refs/heads/main/kpm/patch_linux"
+
+  BASEBAND_GUARD_ENABLE: "true"
+  BASEBAND_GUARD_BOOT: "false"
+
+  GENERATE_DTB: "false"
+  GENERATE_CHIP: "qcom"
+
+  BUILD_DEBUGGER: "true"
+  SKIP_PATCH: "false"
+
+  BUILD_OTHER_CONFIG: "true"
+  MERGE_CONFIG_FILES: ""
+
+  FREE_MORE_SPACE: "false"
+
+jobs:
+  build-kernel:
+    name: Xiaomi Mi MIX 2S (miui14 A13) - FinaSU
+    runs-on: ubuntu-24.04
+    env:
+      CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
+      CCACHE_NOHASHDIR: "true"
+      CCACHE_HARDLINK: "true"
+
+    steps:
+      - name: ⏰ Checkout repository
+        uses: actions/checkout@v6
+
+      - name: ⌛️ Compilation environment preparation
+        uses: ./.github/workflows/build-env
+
+      - name: ⚙️ Get neccssary tools
+        uses: ./.github/workflows/build-ready
+
+      # ===== 管理器签名（v2/v3 签名块解析版）=====
+      - name: 🔑 Inject FinaSU manager signature
+        env:
+          SIGN_SIZE: ${{ env.KSU_EXPECTED_SIZE }}
+          SIGN_HASH: ${{ env.KSU_EXPECTED_HASH }}
+          APK_URL: ${{ env.MANAGER_APK_URL }}
+          PREINIT: ${{ env.KSU_REQUIRE_PREINIT }}
+          OLD_EXTRA: ${{ env.EXTRA_CMDS }}
+        run: |
+          set -euo pipefail
+
+          SIZE="$SIGN_SIZE"
+          HASH="$SIGN_HASH"
+
+          # 给了 APK 直链就从 APK 里现算（优先于手填值）
+          if [ -n "$APK_URL" ]; then
+            echo "⬇️ 下载管理器 APK: $APK_URL"
+            curl -fSL --retry 3 --retry-delay 2 -o /tmp/manager.apk "$APK_URL"
+
+            OUT="$(python3 "$GITHUB_WORKSPACE/.github/scripts/apk_signature.py" /tmp/manager.apk)" || {
+              echo "::error::无法从 APK 解析签名证书（不是 v2/v3 签名？）"
+              exit 1
+            }
+            echo "$OUT"
+
+            SIZE="$(printf '%s\n' "$OUT" | sed -n 's/^SIZE=//p')"
+            HASH="$(printf '%s\n' "$OUT" | sed -n 's/^HASH=//p')"
+          fi
+
+          if [ -z "$SIZE" ] || [ -z "$HASH" ]; then
+            echo "::error::KSU_EXPECTED_SIZE / KSU_EXPECTED_HASH 为空，无法注入签名"
+            exit 1
+          fi
+
+          NEW_EXTRA="$OLD_EXTRA KSU_EXPECTED_SIZE=$SIZE KSU_EXPECTED_HASH=$HASH"
+          if [ "$PREINIT" = "true" ]; then
+            NEW_EXTRA="$NEW_EXTRA KSU_REQUIRE_PREINIT=1"
+          fi
+
+          echo "签名大小: $SIZE"
+          echo "签名哈希: $HASH"
+          {
+            echo "EXTRA_CMDS=$NEW_EXTRA"
+            echo "KSU_SIGN_SIZE=$SIZE"
+            echo "KSU_SIGN_HASH=$HASH"
+          } >> "$GITHUB_ENV"
+
+      - name: 🪝 Patch Kernel of SUSFS
+        uses: ./.github/workflows/patch-susfs
+
+      - name: 🔗 Patch for no-kprobe
+        uses: ./.github/workflows/patch-no-kprobe
+
+      - name: 🪛 Extra Kernel Options
+        run: |
+          # Only ${{ env.DEVICE_NAME }} use it.
+          cd $GITHUB_WORKSPACE/device_kernel
+
+      # ===== 可选兜底：构建仓库的 manual 模式不认 FinaSU 时用这个 =====
+      - name: 🧩 FinaSU 手动接入（兜底）
+        if: env.FINASU_SELF_INTEGRATE == 'true'
+        env:
+          KSU_REF: ${{ env.FINASU_REF }}
+          DEFCONFIG: ${{ env.DEFCONFIG_NAME }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/device_kernel"
+
+          if [ -d drivers/kernelsu ] || grep -q 'kernelsu' drivers/Kconfig 2>/dev/null; then
+            echo "内核树里已经有 kernelsu，跳过"
+            exit 0
+          fi
+
+          rm -rf /tmp/FinaSU
+          git clone --depth 1 --branch "$KSU_REF" https://github.com/LyraVoid/FinaSU.git /tmp/FinaSU
+
+          if [ -f /tmp/FinaSU/kernel/setup.sh ]; then
+            echo "▶ 使用 FinaSU 自带 kernel/setup.sh"
+            bash /tmp/FinaSU/kernel/setup.sh
+          else
+            echo "▶ FinaSU 没有 kernel/setup.sh，手动接线"
+            rm -rf drivers/kernelsu
+            cp -a /tmp/FinaSU/kernel drivers/kernelsu
+            grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || \
+              printf '\nsource "drivers/kernelsu/Kconfig"\n' >> drivers/Kconfig
+            grep -q 'kernelsu' drivers/Makefile || \
+              printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          fi
+
+          DEF="arch/arm64/configs/${DEFCONFIG}"
+          if [ ! -f "$DEF" ]; then
+            echo "::error::defconfig 不存在: $DEF"
+            exit 1
+          fi
+          for KV in CONFIG_KSU=y CONFIG_KPROBES=y CONFIG_KALLSYMS_ALL=y; do
+            grep -qxF "$KV" "$DEF" || echo "$KV" >> "$DEF"
+          done
+
+          echo "=== defconfig 末尾 ==="
+          tail -n 8 "$DEF"
+          echo "=== git status ==="
+          git status --short | head -n 30
+
+      - name: 🩹 Apply Custom Patches (Direct URL)
+        if: env.CUSTOM_PATCH_ENABLE == 'true'
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/device_kernel"
+
+          CUSTOM_PATCH_URLS="${{ env.CUSTOM_PATCH_URLS }}"
+          CUSTOM_PATCH_USE_GIT_AM="${{ env.CUSTOM_PATCH_USE_GIT_AM }}"
+          CUSTOM_PATCH_STRIP="${{ env.CUSTOM_PATCH_STRIP }}"
+
+          IFS=',' read -ra URLS <<< "$CUSTOM_PATCH_URLS"
+          IDX=0
+          for URL in "${URLS[@]}"; do
+            IDX=$((IDX + 1))
+            URL="$(echo "$URL" | xargs)"
+            [ -z "$URL" ] && continue
+
+            NAME="$(basename "${URL%%\?*}")"
+            [ -z "$NAME" ] && NAME="patch_${IDX}.patch"
+            PATCH_PATH="/tmp/${IDX}_${NAME}"
+
+            echo "⬇️ [${IDX}] 下载: $URL"
+            curl -fSL --retry 3 --retry-delay 2 -o "$PATCH_PATH" "$URL"
+
+            if [ ! -s "$PATCH_PATH" ]; then
+              echo "❌ [${IDX}] 下载失败或为空: $URL"
+              exit 1
+            fi
+            sed -i 's/\r$//' "$PATCH_PATH"
+            echo "   📄 $(wc -c < "$PATCH_PATH") 字节, 前 5 行:"
+            head -n 5 "$PATCH_PATH" | sed 's/^/   | /'
+
+            echo "=== [${IDX}] 预检查 ==="
+            if [ "$CUSTOM_PATCH_USE_GIT_AM" = "true" ]; then
+              grep -q '^From ' "$PATCH_PATH" || {
+                echo "❌ [${IDX}] 不是 git format-patch 格式"
+                exit 1
+              }
+            elif git apply --check "$PATCH_PATH" 2>/dev/null; then
+              echo "   ✅ git apply --check 通过"
+            elif patch -p"$CUSTOM_PATCH_STRIP" --dry-run -f < "$PATCH_PATH" >/dev/null 2>&1; then
+              echo "   ✅ patch --dry-run 通过"
+            else
+              echo "❌ [${IDX}] 预检查失败（-p$CUSTOM_PATCH_STRIP）"
+              echo "--- 预览 ---"; head -n 30 "$PATCH_PATH"
+              exit 1
+            fi
+
+            echo "=== [${IDX}] 应用 ==="
+            if [ "$CUSTOM_PATCH_USE_GIT_AM" = "true" ]; then
+              git am --3way "$PATCH_PATH" || { git am --abort || true; exit 1; }
+            elif git apply --check "$PATCH_PATH" 2>/dev/null; then
+              git apply --verbose "$PATCH_PATH"
+            else
+              patch -p"$CUSTOM_PATCH_STRIP" -f < "$PATCH_PATH"
+            fi
+            echo "✅ [${IDX}] 应用成功: $NAME"
+          done
+
+          echo "=== 全部补丁应用完成，变更文件: ==="
+          git status --short | head -n 50
+
+      # ===== SUSFS + NoMount 均来自 a2112670147/susfs-nomount-patches =====
+      # apply.sh 依次完成：
+      #   SUSFS 补丁 -> fs/nomount/* -> fs/Makefile 一行 -> fs/Kconfig 一行
+      #   -> defconfig（CONFIG_KSU_SUSFS* 与 CONFIG_NOMOUNT=y）
+      # 想先干跑就把 check 改成 "true"（只做 git apply --check）。
+      # 预检：只做 git apply --check，把冲突文件打印在日志里，不影响后续构建
+      - name: 🔎 Preflight（dry run）
+        continue-on-error: true
+        uses: a2112670147/susfs-nomount-patches@main
+        with:
+          series: "auto"
+          root: ${{ github.workspace }}/device_kernel
+          susfs: "true"
+          nomount: "true"
+          check: "true"
+
+      - name: 🧩 SUSFS + NoMount + defconfig（susfs-nomount-patches）
+        uses: a2112670147/susfs-nomount-patches@main
+        with:
+          series: "auto"                 # 从内核 Makefile 读版本（4.9）
+          root: ${{ github.workspace }}/device_kernel
+          susfs: "true"                  # 打 4.9/kernel-4.9.patch
+          nomount: "true"                # 打 nomount/*.patch
+          defconfig: arch/arm64/configs/polaris_defconfig
+
+      - name: 🧰 Patch Kernel of Re:Kernel
+        uses: ./.github/workflows/patch-rekernel
+
+      - name: 💿 Patch Kernel of Droidspaces
+        uses: ./.github/workflows/patch-droidspaces
+
+      - name: 🔒 Patch Kernel of Baseband Guard
+        uses: ./.github/workflows/patch-baseband-guard
+
+      - name: 🛡️ Patch Kernel of NoMount
+        uses: ./.github/workflows/patch-nomount
+
+      - name: ⛔ Patch Kernel of fgetpriority
+        uses: ./.github/workflows/patch-fgetpriority
+
+      - name: 🛜 Patch Kernel of VPNHide
+        uses: ./.github/workflows/patch-vpnhide
+
+      - name: 🚀 Build Process
+        uses: ./.github/workflows/build-process
+
+      # ===== 关键：编完立刻验证，别再把没 KSU 的内核发出去 =====
+      - name: ✅ Verify FinaSU actually landed in the kernel
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/device_kernel"
+
+          SIGN_HASH_EFF="${KSU_SIGN_HASH:-$KSU_EXPECTED_HASH}"
+          echo "期望签名哈希: $SIGN_HASH_EFF"
+
+          IMG=""
+          if [ -f arch/arm64/boot/Image ]; then
+            IMG=arch/arm64/boot/Image
+          elif [ -f arch/arm64/boot/Image.gz ]; then
+            gunzip -c arch/arm64/boot/Image.gz > /tmp/Image.check
+            IMG=/tmp/Image.check
+          fi
+          if [ -z "$IMG" ]; then
+            echo "::error::找不到 arch/arm64/boot/Image 或 Image.gz"
+            exit 1
+          fi
+          echo "Image: $IMG ($(stat -c%s "$IMG") bytes)"
+
+          FAIL=0
+
+          # 1) 签名哈希是 C 字符串常量，一定以明文躺在 Image 里
+          if grep -aq "$SIGN_HASH_EFF" "$IMG"; then
+            echo "✅ 签名哈希已注入 Image"
+          else
+            echo "::error::Image 里找不到签名哈希 $SIGN_HASH_EFF —— KSU_EXPECTED_* 没传给 FinaSU 的 Kbuild"
+            FAIL=1
+          fi
+
+          # 2) 配置项
+          CFG="$(bash scripts/extract-ikconfig "$IMG" 2>/dev/null || true)"
+          if [ -n "$CFG" ]; then
+            echo "---- KSU 相关 config ----"
+            printf '%s\n' "$CFG" | grep -E 'CONFIG_KSU|CONFIG_KPROBES|CONFIG_KALLSYMS_ALL|CONFIG_MODULES=' || echo "(没有任何 KSU 相关行)"
+            echo "-------------------------"
+            printf '%s\n' "$CFG" | grep -q '^CONFIG_KSU=y' || {
+              echo "::error::CONFIG_KSU 没有编进内核（FinaSU 源码没接上）"
+              FAIL=1
+            }
+            printf '%s\n' "$CFG" | grep -q '^CONFIG_KPROBES=y' || \
+              echo "::warning::CONFIG_KPROBES 没开，只有手动 hook 分支能跑"
+          else
+            echo "::warning::extract-ikconfig 取不到配置，改用字符串判断"
+            grep -aq 'kernelsu' "$IMG" || {
+              echo "::error::Image 里没有任何 kernelsu 字符串"
+              FAIL=1
+            }
+          fi
+
+          if [ "$FAIL" -ne 0 ]; then
+            echo "::error::这次编出来的内核里没有可用的 FinaSU 驱动，不要刷它。"
+            exit 1
+          fi
+          echo "✅ 内核里确实带上了 FinaSU"
+
+      # ===== 补丁真的进内核了吗（别刷一个看着成功、其实没编进去的包）=====
+      - name: ✅ Verify SUSFS / NoMount landed in the kernel
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/device_kernel"
+
+          IMG=""
+          for cand in arch/arm64/boot/Image arch/arm64/boot/Image.gz arch/arm64/boot/Image.gz-dtb; do
+            [ -f "$cand" ] || continue
+            if [ "${cand##*.}" = "gz" ]; then
+              gunzip -c "$cand" > /tmp/Image.check && IMG=/tmp/Image.check
+            else
+              IMG="$cand"
+            fi
+            break
+          done
+          [ -n "$IMG" ] || { echo "::error::找不到 Image / Image.gz / Image.gz-dtb"; exit 1; }
+
+          CFG="$(bash scripts/extract-ikconfig "$IMG" 2>/dev/null || true)"
+          if [ -z "$CFG" ]; then
+            echo "::warning::extract-ikconfig 取不到配置，跳过校验"
+            exit 0
+          fi
+          printf '%s\n' "$CFG" | grep -E 'CONFIG_(NOMOUNT|KSU_SUSFS)' || echo "(没有任何 KSU_SUSFS / NOMOUNT 行)"
+
+          FAIL=0
+          printf '%s\n' "$CFG" | grep -q '^CONFIG_NOMOUNT=y' || {
+            echo "::error::CONFIG_NOMOUNT 没编进内核（NoMount 补丁或 defconfig 没生效）"; FAIL=1; }
+          if [ "${{ env.SUSFS_ENABLE }}" != "true" ]; then
+            printf '%s\n' "$CFG" | grep -q '^CONFIG_KSU_SUSFS=y' || {
+              echo "::error::CONFIG_KSU_SUSFS 没编进内核（SUSFS 补丁没打上，或打上了但被 olddefconfig 丢掉）"; FAIL=1; }
+          fi
+          [ "$FAIL" -eq 0 ] && echo "✅ SUSFS / NoMount 都在内核里"
+
+      - name: 🔩 Pack Process
+        uses: ./.github/workflows/pack-process
+
+      - name: ✏️ Upload Artifacts
+        uses: ./.github/workflows/upload-files
