@@ -46,7 +46,7 @@ env:
   NEED_DTBO: false
   NEED_SAFE_DTBO: false
 
-  ROM_TEXT: "miui13_a11"
+  ROM_TEXT: "miui14_a13"
 
   CUSTOM_PATCH_ENABLE: "true"
 
