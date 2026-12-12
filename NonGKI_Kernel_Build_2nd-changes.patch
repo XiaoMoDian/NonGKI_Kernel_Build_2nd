@@ -1,0 +1,92 @@
+diff --git a/.github/workflows/patch-nomount/action.yml b/.github/workflows/patch-nomount/action.yml
+index 8913590..2a17fca 100644
+--- a/.github/workflows/patch-nomount/action.yml
++++ b/.github/workflows/patch-nomount/action.yml
+@@ -1,4 +1,5 @@
+ name: 'Patch NoMount for Kernel.'
++description: 'Install NoMount from susfs-nomount-patches: files, fs hooks, defconfig'
+ 
+ runs:
+   using: 'composite'
+@@ -7,9 +8,25 @@ runs:
+         if: env.NOMOUNT_ENABLE == 'true'
+         shell: bash
+         run: |
+-          cd $GITHUB_WORKSPACE/device_kernel/
+-          curl https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/master/kernel/setup.sh | bash -s
++          set -euo pipefail
++          cd "$GITHUB_WORKSPACE/device_kernel/"
+ 
+-          echo "CONFIG_NOMOUNT=y" >> ./arch/${{ env.KERNEL_ARCH }}/configs/${{ env.DEFCONFIG_NAME }}
++          ARCH_DIR="${KERNEL_ARCH:-arm64}"
++          tmp="$(mktemp -d)"
++          git clone --depth 1 https://github.com/a2112670147/susfs-nomount-patches "$tmp/snp"
++
++          nm_patch="$(find "$tmp/snp/nomount" -maxdepth 1 -name 'nomount-*.patch' | sort -V | tail -1)"
++          [ -n "$nm_patch" ] || { echo "::error::no nomount-*.patch in susfs-nomount-patches"; exit 1; }
++
++          if git apply --whitespace=nowarn "$nm_patch" 2>/dev/null; then
++            echo "[+] NoMount files applied (git apply): $(basename "$nm_patch")"
++          else
++            patch -p1 --forward --batch -i "$nm_patch"
++            echo "[+] NoMount files applied (patch -p1): $(basename "$nm_patch")"
++          fi
++
++          # fs/Makefile + fs/Kconfig hooks and CONFIG_NOMOUNT=y
++          bash "$tmp/snp/apply.sh" --root . --hooks-only --no-susfs \
++               --defconfig "arch/${ARCH_DIR}/configs/${DEFCONFIG_NAME}"
+ 
+           echo "[+] Patched NoMount for your kernel successfully."
+diff --git a/.github/workflows/sync-patches.yml b/.github/workflows/sync-patches.yml
+new file mode 100644
+index 0000000..604d938
+--- /dev/null
++++ b/.github/workflows/sync-patches.yml
+@@ -0,0 +1,47 @@
++name: Sync SUSFS patches
++
++# Mirrors the SUSFS patches from a2112670147/susfs-nomount-patches into
++# Patches/Patch/, so the build repository always ships the versions pinned there.
++# Non-GKI patches only: 4.4 has no upstream mirror and is left untouched.
++
++on:
++  schedule:
++    - cron: "23 5 * * 1"        # Mondays 05:23 UTC
++  workflow_dispatch:
++
++permissions:
++  contents: write
++
++concurrency:
++  group: sync-susfs-patches
++  cancel-in-progress: true
++
++jobs:
++  sync:
++    runs-on: ubuntu-24.04
++    steps:
++      - uses: actions/checkout@v4
++
++      - name: Mirror patches
++        run: |
++          set -euo pipefail
++          base="https://raw.githubusercontent.com/a2112670147/susfs-nomount-patches/main"
++          declare -A map=( [4.9]=kernel-4.9 [4.14]=kernel-4.14 [4.19]=kernel-4.19 [5.4]=kernel-5.4 )
++          for ver in "${!map[@]}"; do
++            name="${map[$ver]}"
++            echo "-> Patches/Patch/susfs_patch_to_${ver}.patch  <-  ${ver}/${name}.patch"
++            curl -fsSL --retry 3 -o "Patches/Patch/susfs_patch_to_${ver}.patch" "$base/${ver}/${name}.patch"
++          done
++
++      - name: Commit when changed
++        run: |
++          set -euo pipefail
++          if [ -z "$(git status --porcelain -- Patches/Patch)" ]; then
++            echo "no changes"
++            exit 0
++          fi
++          git config user.name  "github-actions[bot]"
++          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
++          git add Patches/Patch
++          git commit -m "chore(patches): sync SUSFS from susfs-nomount-patches"
++          git push
