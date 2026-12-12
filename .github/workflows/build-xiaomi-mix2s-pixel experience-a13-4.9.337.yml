@@ -10,8 +10,7 @@ env:
   DEVICE_CODENAME: "polaris"
 
   CUSTOM_CMDS: "CLANG_TRIPLE=aarch64-linux-gnu-"
-  EXTRA_CMDS: "LLVM=1 LD=ld.lld"
-
+  EXTRA_CMDS: "LLVM=1 LD=ld.lld KCFLAGS=-Wno-unused-label"
   KERNEL_SOURCE: "https://github.com/XiaoMoDian/kernel_xiaomi_polaris_pe.git"
   KERNEL_BRANCH: "thirteen"
 
